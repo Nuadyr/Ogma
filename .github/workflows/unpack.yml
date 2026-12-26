@@ -1,0 +1,195 @@
+name: unpack
+
+# Unpacks root *.zip files (or one named zip), commits only what the zip contains,
+# then removes the zip. An optional root delete.json (array of repo paths) deletes
+# files before extraction. Changing files under .github/workflows/ needs a
+# WORKFLOW_PAT or WORKFLOW_TOKEN secret; without one they become an artifact.
+
+on:
+  push:
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+    inputs:
+      zip:
+        description: 'Zip file to unpack (leave blank for all root *.zip files)'
+        required: false
+        type: string
+      strip_root:
+        description: 'Strip a single top-level wrapper folder'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unpack-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unpack:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip unpack]')
+    runs-on: ubuntu-latest
+    env:
+      HAVE_PAT: ${{ secrets.WORKFLOW_PAT != '' || secrets.WORKFLOW_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          token: ${{ secrets.WORKFLOW_PAT || secrets.WORKFLOW_TOKEN || github.token }}
+
+      - name: Unpack, commit and push
+        id: unpack
+        env:
+          ZIP_INPUT: ${{ inputs.zip }}
+          STRIP_ROOT: ${{ inputs.strip_root || 'false' }}
+          HELD_DIR: ${{ runner.temp }}/held
+        run: |
+          python3 - <<'PY'
+          import json, os, posixpath, subprocess, sys, zipfile
+          from pathlib import Path, PurePosixPath
+
+          env = os.environ
+          repo = Path.cwd().resolve()
+          strip_root = env.get("STRIP_ROOT", "").lower() == "true"
+          have_pat = env.get("HAVE_PAT", "").lower() == "true"
+          held_dir = Path(env["HELD_DIR"])
+
+          def git(*args):
+              subprocess.run(["git", *args], check=True)
+
+          def safe(raw, label):
+              if not isinstance(raw, str) or "\x00" in raw:
+                  sys.exit(f"Invalid path in {label}: {raw!r}")
+              p = raw.replace("\\", "/")
+              norm = posixpath.normpath(p)
+              if p.startswith("/") or p[1:2] == ":" or norm in ("", ".", "..") or norm.startswith("../"):
+                  sys.exit(f"Unsafe path in {label}: {raw!r}")
+              if PurePosixPath(norm).parts[0] == ".git" or not (repo / norm).resolve().is_relative_to(repo):
+                  sys.exit(f"Refusing path in {label}: {raw!r}")
+              return norm
+
+          def is_workflow(rel):
+              return rel.startswith(".github/workflows/")
+
+          wanted = env.get("ZIP_INPUT", "").strip()
+          if wanted:
+              rel = safe(wanted, "zip input")
+              p = repo / rel
+              if not p.is_file() or p.is_symlink() or p.suffix.lower() != ".zip":
+                  sys.exit(f"Zip not found: {rel}")
+              targets = [rel]
+          else:
+              targets = sorted(p.name for p in repo.iterdir()
+                               if p.is_file() and not p.is_symlink() and p.suffix.lower() == ".zip")
+          if not targets:
+              print("No zip files found.")
+              sys.exit(0)
+
+          # Validate every zip before changing anything
+          plans = []
+          for name in targets:
+              with zipfile.ZipFile(repo / name) as zf:
+                  bad = zf.testzip()
+                  if bad:
+                      sys.exit(f"Corrupt entry {bad!r} in {name}")
+                  files = []
+                  for info in zf.infolist():
+                      raw = info.filename.replace("\\", "/")
+                      if info.is_dir() or raw.endswith("/"):
+                          continue
+                      if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                          sys.exit(f"Symlink not allowed in {name}: {raw!r}")
+                      files.append((info, safe(raw, name)))
+                  strip = False
+                  if strip_root and files:
+                      strip = (len({r.split("/")[0] for _, r in files}) == 1
+                               and all("/" in r for _, r in files))
+                      if not strip:
+                          print(f"::warning::{name} has no single wrapper folder; keeping paths.")
+                  entries, deletions = [], []
+                  for info, rel in files:
+                      if strip:
+                          rel = safe(rel.split("/", 1)[1], name)
+                      if rel in targets:
+                          sys.exit(f"Entry conflicts with a target zip: {rel}")
+                      if rel != "delete.json":
+                          entries.append((info, rel))
+                          continue
+                      try:
+                          data = json.loads(zf.read(info).decode("utf-8"))
+                      except Exception as exc:
+                          sys.exit(f"Invalid delete.json in {name}: {exc}")
+                      if not isinstance(data, list):
+                          sys.exit(f"delete.json in {name} must be an array.")
+                      deletions = [safe(x, f"{name}:delete.json") for x in data]
+                      if set(deletions) & set(targets):
+                          sys.exit("delete.json cannot name a target zip.")
+              plans.append((name, deletions, entries))
+
+          touched, held = set(), set()
+          for name, deletions, entries in plans:
+              print(f"Processing {name}: {len(entries)} file(s), {len(deletions)} deletion(s)")
+              for rel in deletions:
+                  dest = repo / rel
+                  if not have_pat and is_workflow(rel):
+                      if dest.exists():
+                          print(f"::warning::Delete this workflow by hand: {rel}")
+                  elif dest.is_file() or dest.is_symlink():
+                      dest.unlink()
+                      touched.add(rel)
+                  else:
+                      print(f"::warning::Not a file, skipped: {rel}")
+              with zipfile.ZipFile(repo / name) as zf:
+                  for info, rel in entries:
+                      data = zf.read(info)
+                      dest = repo / rel
+                      if not have_pat and is_workflow(rel):
+                          if dest.is_file() and not dest.is_symlink() and dest.read_bytes() == data:
+                              continue
+                          keep = held_dir / PurePosixPath(rel).relative_to(".github/workflows")
+                          keep.parent.mkdir(parents=True, exist_ok=True)
+                          keep.write_bytes(data)
+                          held.add(rel)
+                          continue
+                      if dest.is_dir() and not dest.is_symlink():
+                          sys.exit(f"Cannot overwrite a directory: {rel}")
+                      dest.parent.mkdir(parents=True, exist_ok=True)
+                      if dest.is_symlink():
+                          dest.unlink()
+                      dest.write_bytes(data)
+                      bits = (info.external_attr >> 16) & 0o111
+                      if info.create_system == 3 and bits:
+                          os.chmod(dest, 0o644 | bits)
+                      touched.add(rel)
+
+          if held:
+              print("::warning::Workflow files not committed; see the workflows-to-add-manually artifact.")
+              with open(env["GITHUB_OUTPUT"], "a") as fh:
+                  fh.write("has_held=true\n")
+
+          add = sorted(r for r in touched if (repo / r).is_file() or (repo / r).is_symlink())
+          remove = sorted(touched - set(add))
+          for i in range(0, len(add), 200):
+              git("add", "-f", "--", *add[i:i + 200])
+          for i in range(0, len(remove), 200):
+              git("rm", "-f", "--ignore-unmatch", "--", *remove[i:i + 200])
+          for name in targets:
+              git("rm", "-f", "--ignore-unmatch", "--", name)
+              (repo / name).unlink(missing_ok=True)
+
+          if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode:
+              git("config", "user.name", "github-actions[bot]")
+              git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+              git("commit", "-m", f"Unpack {', '.join(targets)} [skip unpack]")
+              git("push")
+          PY
+
+      - name: Keep workflow files for manual upload
+        if: env.HAVE_PAT != 'true' && steps.unpack.outputs.has_held == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: workflows-to-add-manually
+          path: ${{ runner.temp }}/held/
+          include-hidden-files: true
