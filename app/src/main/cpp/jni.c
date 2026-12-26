@@ -6,6 +6,7 @@
 #include "epson-protocol.h"
 #include "epson-escpr-api.h"
 #include "epson-escpr-mem.h"
+#include "epson-escpr-services.h"
 #include "linux_cmn.h"
 #include "externs.inc"
 EPS_ERR_CODE SetupJobAttrib(const EPS_JOB_ATTRIB*);

@@ -5,7 +5,9 @@ plugins {
 android {
     buildFeatures { compose = true }
     namespace = "io.github.nuadyr.ogma"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
     defaultConfig {
         applicationId = "io.github.nuadyr.ogma"
         minSdk = 35
