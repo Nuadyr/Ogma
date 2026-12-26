@@ -1,0 +1,89 @@
+name: Build APK
+
+# A push made by unpack with GITHUB_TOKEN starts no other workflow,
+# so this also runs when unpack finishes.
+on:
+  workflow_run:
+    workflows: [unpack]
+    types: [completed]
+  push:
+    paths: ['app/**', '*.gradle.kts', 'gradle.properties', '.editorconfig']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.event.workflow_run.head_branch || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  KTLINT_VERSION: '2.0.0'
+  KTLINT_SHA256: 863fb449dff3d682a28eef9d00efec86e7da80228a413a11d235eda7472478e5
+  SHFMT_VERSION: v3.15.0
+  SHFMT_SHA256: f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41
+  SHELLCHECK_PY_VERSION: '0.12.0.1'
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_branch || github.ref }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install linters
+        run: |
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSLo "$bin/ktlint" "https://github.com/ktlint/ktlint/releases/download/$KTLINT_VERSION/ktlint"
+          curl -fsSLo "$bin/shfmt" "https://github.com/mvdan/sh/releases/download/$SHFMT_VERSION/shfmt_${SHFMT_VERSION}_linux_amd64"
+          echo "$KTLINT_SHA256  $bin/ktlint" | sha256sum -c
+          echo "$SHFMT_SHA256  $bin/shfmt" | sha256sum -c
+          chmod +x "$bin/ktlint" "$bin/shfmt"
+          PIPX_BIN_DIR="$bin" pipx install "shellcheck-py==$SHELLCHECK_PY_VERSION"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Autofix
+        run: |
+          ktlint --format --relative || true
+          mapfile -t scripts < <(git ls-files '*.sh' ':!app/src/main/cpp/lib' ':!app/src/main/cpp/src')
+          if (( ${#scripts[@]} )); then
+            shellcheck --enable=all -f diff "${scripts[@]}" > "$RUNNER_TEMP/sc.diff" || true
+            if [[ -s "$RUNNER_TEMP/sc.diff" ]]; then git apply "$RUNNER_TEMP/sc.diff"; fi
+            shfmt -w "${scripts[@]}"
+          fi
+
+      - name: Commit autofixes
+        run: |
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "style: lint autofixes [skip unpack]"
+            git push
+          fi
+
+      - name: Strict lint
+        run: |
+          ktlint --relative
+          mapfile -t scripts < <(git ls-files '*.sh' ':!app/src/main/cpp/lib' ':!app/src/main/cpp/src')
+          if (( ${#scripts[@]} )); then
+            shfmt -d "${scripts[@]}"
+            shellcheck --enable=all --severity=style "${scripts[@]}"
+          fi
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 9.8.2
+      - run: gradle assembleDebug
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Ogma.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Ogma-apk
+          path: Ogma.apk
+          if-no-files-found: error
