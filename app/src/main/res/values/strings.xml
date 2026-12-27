@@ -8,4 +8,25 @@
     <string name="ogma_saved">Address saved</string>
     <string name="ogma_open_settings">Open print settings</string>
     <string name="ogma_print_failed">Couldn\'t print. Check the printer is on, then try again.</string>
+    <string name="ogma_print_heading">Print a file</string>
+    <string name="ogma_types">PDF, photos and pictures, or text files.</string>
+    <string name="ogma_choose">Choose file</string>
+    <string name="ogma_choose_other">Choose a different file</string>
+    <string name="ogma_opening">Opening file…</string>
+    <string name="ogma_unsupported">Ogma can\'t open this type of file. Save it as a PDF, then try again.</string>
+    <string name="ogma_too_large">This text file is too large. The limit is 500 KB.</string>
+    <string name="ogma_open_failed">Couldn\'t open this file. It may be damaged or password-protected.</string>
+    <string name="ogma_preview">Preview of page %1$d</string>
+    <string name="ogma_page">Page %1$d of %2$d</string>
+    <string name="ogma_previous">Previous</string>
+    <string name="ogma_next">Next</string>
+    <string name="ogma_colour">Colour</string>
+    <string name="ogma_mono">Black and white</string>
+    <string name="ogma_copies">Copies: %1$d</string>
+    <string name="ogma_fewer">Fewer copies</string>
+    <string name="ogma_more">More copies</string>
+    <string name="ogma_print">Print</string>
+    <string name="ogma_sending">Sending to printer…</string>
+    <string name="ogma_sent">Sent to printer</string>
+    <string name="ogma_other_apps">To print from other apps, turn Ogma on in print settings.</string>
 </resources>

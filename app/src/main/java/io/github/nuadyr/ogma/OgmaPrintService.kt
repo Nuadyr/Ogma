@@ -1,8 +1,4 @@
 package io.github.nuadyr.ogma
-import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.print.PrintAttributes
 import android.print.PrinterCapabilitiesInfo
@@ -64,19 +60,16 @@ class OgmaPrintService : PrintService() {
             }
         val mono = printJob.info.attributes.colorMode == PrintAttributes.COLOR_MODE_MONOCHROME
         val copies = printJob.info.copies
-        val ip = getSharedPreferences("cfg", MODE_PRIVATE).getString("ip", "192.168.10.50")!!
+        val ip = getSharedPreferences("cfg", MODE_PRIVATE).getString("ip", Printer.DEFAULT_IP)!!
         printJob.start()
         worker.execute {
-            val pdf = File(cacheDir, "job.pdf")
-            val prn = File(cacheDir, "job.prn")
+            val pdf = File.createTempFile("job", ".pdf", cacheDir)
             val result =
                 runCatching {
                     ParcelFileDescriptor.AutoCloseInputStream(fd).use { i -> pdf.outputStream().use { i.copyTo(it) } }
-                    render(pdf, prn, mono)
-                    repeat(copies) { Net.send(ip, prn) }
+                    Printer.print(pdf, cacheDir, ip, mono, copies)
                 }
             pdf.delete()
-            prn.delete()
             mainExecutor.execute {
                 if (!printJob.isCancelled) {
                     result
@@ -84,50 +77,5 @@ class OgmaPrintService : PrintService() {
                 }
             }
         }
-    }
-
-    private fun check(code: Int) {
-        if (code != 0) error("ESC/P-R error $code")
-    }
-
-    private fun render(
-        pdf: File,
-        prn: File,
-        mono: Boolean,
-    ) {
-        val (err, w, h) = Escpr.start(prn.path, mono)
-        check(err)
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val pixels = IntArray(w)
-        val row = ByteArray((w * 3 + 3) / 4 * 4)
-        PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use { doc ->
-            for (n in 0 until doc.pageCount) {
-                bmp.eraseColor(Color.WHITE)
-                doc.openPage(n).use { p ->
-                    val s = minOf(w.toFloat() / p.width, h.toFloat() / p.height)
-                    val m =
-                        Matrix().apply {
-                            setScale(s, s)
-                            postTranslate((w - p.width * s) / 2, (h - p.height * s) / 2)
-                        }
-                    p.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                }
-                check(Escpr.page(n + 1))
-                for (y in 0 until h) {
-                    bmp.getPixels(pixels, 0, w, 0, y, w, 1)
-                    for (x in 0 until w) {
-                        val c = pixels[x]
-                        val grey = (Color.red(c) * 30 + Color.green(c) * 59 + Color.blue(c) * 11) / 100
-                        row[x * 3] = (if (mono) grey else Color.red(c)).toByte()
-                        row[x * 3 + 1] = (if (mono) grey else Color.green(c)).toByte()
-                        row[x * 3 + 2] = (if (mono) grey else Color.blue(c)).toByte()
-                    }
-                    check(Escpr.row(row, w))
-                }
-                check(Escpr.endPage())
-            }
-        }
-        bmp.recycle()
-        check(Escpr.end())
     }
 }
