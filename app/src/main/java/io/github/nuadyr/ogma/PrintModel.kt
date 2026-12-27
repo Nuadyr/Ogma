@@ -42,6 +42,12 @@ class PrintModel(
         private set
     var mono by mutableStateOf(false)
     var copies by mutableIntStateOf(1)
+    var look by mutableStateOf(Look())
+        private set
+
+    /** Centre of the close-up, as fractions of the sheet. Null shows the whole page. */
+    var focus by mutableStateOf<Pair<Float, Float>?>(null)
+        private set
 
     private var previewJob: Job? = null
     private val dir = File(app.cacheDir, "docs")
@@ -65,6 +71,8 @@ class PrintModel(
                     page = 0
                     preview = sheet
                     copies = 1
+                    look = Look()
+                    focus = null
                     status = null
                 }.onFailure {
                     val text =
@@ -83,24 +91,47 @@ class PrintModel(
         val current = doc ?: return
         if (index !in 0 until current.pages) return
         page = index
-        previewJob?.cancel()
-        previewJob =
-            viewModelScope.launch {
-                preview = withContext(Dispatchers.IO) { runCatching { sheet(current.file, index) }.getOrNull() }
-            }
+        refresh()
+    }
+
+    /** The filters only show at print size, so turning one on opens the close-up. */
+    fun choose(chosen: Look) {
+        look = chosen
+        if (!chosen.isPlain && focus == null) focus = 0.5f to 0.5f
+        refresh()
+    }
+
+    fun zoom(at: Pair<Float, Float>?) {
+        focus = at
+        refresh()
     }
 
     fun send(ip: String) {
         val current = doc ?: return
+        val grey = mono
+        val count = copies
+        val chosen = look
+        job { app -> Printer.printPdf(app, current.file, ip, grey, count, chosen) }
+    }
+
+    /** One sheet showing the close-up area with each adjustment, to choose between them on paper. */
+    fun compare(ip: String) {
+        val current = doc ?: return
+        val grey = mono
+        val index = page
+        val at = focus ?: (0.5f to 0.5f)
+        job { app ->
+            Printer.print(app, ip, grey, 1, 1) { _, sheet -> Comparison.draw(current.file, index, at, sheet) }
+        }
+    }
+
+    private fun job(work: (Application) -> Unit) {
         if (busy) return
         busy = true
         status = Status(R.string.ogma_sending)
-        val grey = mono
-        val count = copies
         val app = getApplication<Application>()
         viewModelScope.launch {
-            val result =
-                withContext(Dispatchers.IO) { runCatching { Printer.print(app, current.file, ip, grey, count) } }
+            val result = withContext(Dispatchers.IO) { runCatching { work(app) } }
             status =
                 result.fold(
                     { Status(R.string.ogma_sent) },
@@ -108,6 +139,23 @@ class PrintModel(
                 )
             busy = false
         }
+    }
+
+    private fun refresh() {
+        val current = doc ?: return
+        val index = page
+        val at = focus
+        val chosen = look
+        previewJob?.cancel()
+        previewJob =
+            viewModelScope.launch {
+                preview =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (at == null) sheet(current.file, index) else closeUp(current.file, index, at, chosen)
+                        }.getOrNull()
+                    }
+            }
     }
 
     private fun load(uri: Uri): Pair<Doc, Bitmap> {
@@ -130,5 +178,23 @@ class PrintModel(
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         Printer.open(file).use { Printer.drawSheet(it, index, bmp) }
         return bmp
+    }
+
+    /** Part of the page at the size it prints, with the chosen adjustments. */
+    private fun closeUp(
+        file: File,
+        index: Int,
+        at: Pair<Float, Float>,
+        chosen: Look,
+    ): Bitmap {
+        val bmp = Comparison.region(file, index, at, CLOSE_WIDTH, CLOSE_HEIGHT)
+        Comparison.filter(bmp, chosen)
+        return bmp
+    }
+
+    private companion object {
+        // The same shape as the sheet.
+        const val CLOSE_WIDTH = 964
+        const val CLOSE_HEIGHT = 1375
     }
 }

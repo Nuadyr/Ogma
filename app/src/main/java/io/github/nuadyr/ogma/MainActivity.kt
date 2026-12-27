@@ -87,6 +87,10 @@ class MainActivity : ComponentActivity() {
             prefs.edit().remove(Net.pinKey(ip.trim())).apply()
             scope.launch { snack.showSnackbar(saved) }
         }
+
+        fun withAddress(work: (String) -> Unit) {
+            if (store()) work(ip.trim()) else scope.launch { snack.showSnackbar(invalid) }
+        }
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -97,15 +101,7 @@ class MainActivity : ComponentActivity() {
                 )
             },
             snackbarHost = { SnackbarHost(snack) },
-            bottomBar = {
-                PrintBar(model) {
-                    if (store()) {
-                        model.send(ip.trim())
-                    } else {
-                        scope.launch { snack.showSnackbar(invalid) }
-                    }
-                }
-            },
+            bottomBar = { PrintBar(model) { withAddress(model::send) } },
         ) { pad ->
             Column(
                 Modifier
@@ -128,7 +124,7 @@ class MainActivity : ComponentActivity() {
                         Text(stringResource(label))
                     }
                 }
-                Preview(model)
+                Preview(model) { withAddress(model::compare) }
                 HorizontalDivider()
                 Text(
                     stringResource(R.string.ogma_heading),

@@ -67,7 +67,7 @@ class OgmaPrintService : PrintService() {
             val result =
                 runCatching {
                     ParcelFileDescriptor.AutoCloseInputStream(fd).use { i -> pdf.outputStream().use { i.copyTo(it) } }
-                    Printer.print(this, pdf, ip, mono, copies)
+                    Printer.printPdf(this, pdf, ip, mono, copies)
                 }
             pdf.delete()
             mainExecutor.execute {

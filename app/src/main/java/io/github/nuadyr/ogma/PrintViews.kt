@@ -1,6 +1,7 @@
 package io.github.nuadyr.ogma
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -16,6 +18,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,8 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -40,13 +45,24 @@ private const val MAX_COPIES = 20
 
 /** The chosen file as it will come out of the printer, with its print options. */
 @Composable
-fun Preview(model: PrintModel) {
+fun Preview(
+    model: PrintModel,
+    onCompare: () -> Unit,
+) {
     val doc = model.doc ?: return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(doc.name, style = MaterialTheme.typography.titleMedium)
         val sheet = Modifier.fillMaxWidth().aspectRatio(Printer.SHEET_WIDTH.toFloat() / Printer.SHEET_HEIGHT)
         val bmp = model.preview
-        Box(sheet.border(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        // Tap the page to look closely at that spot, and tap again to go back.
+        val tap =
+            Modifier.pointerInput(Unit) {
+                detectTapGestures {
+                    val spot = it.x / size.width to it.y / size.height
+                    model.zoom(if (model.focus == null) spot else null)
+                }
+            }
+        Box(sheet.border(1.dp, MaterialTheme.colorScheme.outlineVariant).then(tap)) {
             if (bmp != null) {
                 Image(
                     bmp.asImageBitmap(),
@@ -57,6 +73,12 @@ fun Preview(model: PrintModel) {
                 )
             }
         }
+        Text(stringResource(R.string.ogma_tap), style = MaterialTheme.typography.bodySmall)
+        FilterChip(
+            model.focus != null,
+            { model.zoom(if (model.focus == null) 0.5f to 0.5f else null) },
+            { Text(stringResource(R.string.ogma_close_up)) },
+        )
         if (doc.pages > 1) {
             Stepper(
                 label = stringResource(R.string.ogma_page, model.page + 1, doc.pages),
@@ -83,6 +105,34 @@ fun Preview(model: PrintModel) {
             lessDescription = stringResource(R.string.ogma_fewer),
             moreDescription = stringResource(R.string.ogma_more),
         )
+        val look = model.look
+        Toggle(R.string.ogma_sharpen, look.sharpen) { model.choose(look.copy(sharpen = it)) }
+        Toggle(R.string.ogma_deblur, look.deblur) { model.choose(look.copy(deblur = it)) }
+        Toggle(R.string.ogma_denoise, look.denoise) { model.choose(look.copy(denoise = it)) }
+        Text(stringResource(R.string.ogma_compare_help))
+        FocusRing {
+            OutlinedButton(onCompare, Modifier.fillMaxWidth(), enabled = !model.busy) {
+                Text(stringResource(R.string.ogma_compare))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Toggle(
+    label: Int,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    FocusRing {
+        Row(
+            Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(label))
+            Switch(checked, onCheckedChange = null)
+        }
     }
 }
 
