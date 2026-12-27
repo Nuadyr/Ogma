@@ -186,11 +186,7 @@ class PrintModel(
         index: Int,
         at: Pair<Float, Float>,
         chosen: Look,
-    ): Bitmap {
-        val bmp = Comparison.region(file, index, at, CLOSE_WIDTH, CLOSE_HEIGHT)
-        Comparison.filter(bmp, chosen)
-        return bmp
-    }
+    ): Bitmap = Comparison.region(file, index, at, CLOSE_WIDTH, CLOSE_HEIGHT, chosen)
 
     private companion object {
         // The same shape as the sheet.

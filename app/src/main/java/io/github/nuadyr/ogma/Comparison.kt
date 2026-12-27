@@ -18,32 +18,37 @@ object Comparison {
             "3  Sharpen" to Look.SHARPEN,
         )
 
-    /** The part of the printed sheet around [at], pixel for pixel. */
+    /**
+     * The part of the printed sheet around [at], pixel for pixel, with [look] applied.
+     * The filter also sees the real page around that part, so its edges match the full print.
+     */
     fun region(
         file: File,
         index: Int,
         at: Pair<Float, Float>,
         width: Int,
         height: Int,
+        look: Look,
     ): Bitmap {
         val left = (at.first * Printer.SHEET_WIDTH - width / 2).toInt().coerceIn(0, Printer.SHEET_WIDTH - width)
         val top = (at.second * Printer.SHEET_HEIGHT - height / 2).toInt().coerceIn(0, Printer.SHEET_HEIGHT - height)
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        // The margin stops at the page edges, where the filter repeats the edge pixels as it does in print.
+        val margin = Enhance.MARGIN
+        val fromX = maxOf(0, left - margin)
+        val fromY = maxOf(0, top - margin)
+        val wide = minOf(Printer.SHEET_WIDTH, left + width + margin) - fromX
+        val tall = minOf(Printer.SHEET_HEIGHT, top + height + margin) - fromY
+        val context = Bitmap.createBitmap(wide, tall, Bitmap.Config.ARGB_8888)
         Printer.open(file).use {
-            Printer.drawSheet(it, index, bmp, Printer.SHEET_WIDTH, Printer.SHEET_HEIGHT, left, top)
+            Printer.drawSheet(it, index, context, Printer.SHEET_WIDTH, Printer.SHEET_HEIGHT, fromX, fromY)
         }
-        return bmp
-    }
-
-    fun filter(
-        bmp: Bitmap,
-        look: Look,
-    ) {
-        if (look == Look.DEFAULT) return
-        val pixels = IntArray(bmp.width * bmp.height)
-        bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-        Enhance.apply(pixels, bmp.width, bmp.height, look)
-        bmp.setPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        val pixels = IntArray(wide * tall)
+        context.getPixels(pixels, 0, wide, 0, 0, wide, tall)
+        context.recycle()
+        Enhance.apply(pixels, wide, tall, look)
+        val shown = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        shown.setPixels(pixels, (top - fromY) * wide + left - fromX, wide, 0, 0, width, height)
+        return shown
     }
 
     /** Fills [sheet] with three labelled tiles, one under another. */
@@ -62,8 +67,7 @@ object Comparison {
             }
         choices.forEachIndexed { i, (label, look) ->
             val y = i * (TILE_HEIGHT + LABEL_HEIGHT)
-            val tile = region(file, index, at, TILE_WIDTH, TILE_HEIGHT)
-            filter(tile, look)
+            val tile = region(file, index, at, TILE_WIDTH, TILE_HEIGHT, look)
             canvas.drawText(label, 0f, y + 80f, text)
             canvas.drawBitmap(tile, 0f, (y + LABEL_HEIGHT).toFloat(), null)
             tile.recycle()
