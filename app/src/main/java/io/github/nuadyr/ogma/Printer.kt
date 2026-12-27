@@ -55,7 +55,7 @@ object Printer {
         mono: Boolean,
         copies: Int,
         pages: Int,
-        look: Look = Look(),
+        look: Look = Look.DEFAULT,
         draw: (Int, Bitmap) -> Unit,
     ) {
         val prn = File.createTempFile("job", ".prn", context.cacheDir)
@@ -73,7 +73,7 @@ object Printer {
         ip: String,
         mono: Boolean,
         copies: Int,
-        look: Look = Look(),
+        look: Look = Look.DEFAULT,
     ) = open(pdf).use { doc ->
         print(context, ip, mono, copies, doc.pageCount, look) { n, bmp -> drawSheet(doc, n, bmp) }
     }
@@ -94,7 +94,7 @@ object Printer {
         check(err)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         // Filters read neighbouring rows, so each strip is loaded with a margin that is not sent.
-        val margin = if (look.isPlain) 0 else Enhance.MARGIN
+        val margin = if (look == Look.DEFAULT) 0 else Enhance.MARGIN
         val pixels = IntArray(w * (STRIP + 2 * margin))
         val row = ByteArray((w * 3 + 3) / 4 * 4)
         // All copies go in one job, so the printer cannot turn a later copy away as busy.

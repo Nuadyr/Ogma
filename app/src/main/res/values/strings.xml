@@ -29,11 +29,11 @@
     <string name="ogma_sending">Sending to printer…</string>
     <string name="ogma_sent">Sent to printer</string>
     <string name="ogma_other_apps">To print from other apps, turn Ogma on in print settings.</string>
-    <string name="ogma_tap">Tap the page to see a spot at print size. The three filters only show in that close-up.</string>
+    <string name="ogma_tap">Tap the page to see a spot at print size. Richer colour and Sharpen only show in that close-up.</string>
     <string name="ogma_close_up">Close-up</string>
+    <string name="ogma_default">Default</string>
+    <string name="ogma_richer">Richer colour</string>
     <string name="ogma_sharpen">Sharpen</string>
-    <string name="ogma_deblur">Deblur (slight blur only)</string>
-    <string name="ogma_denoise">Noise removal</string>
-    <string name="ogma_compare_help">Not sure? Print one sheet showing the close-up area six ways.</string>
+    <string name="ogma_compare_help">Not sure? Print one sheet showing the close-up area three ways.</string>
     <string name="ogma_compare">Print comparison sheet</string>
 </resources>

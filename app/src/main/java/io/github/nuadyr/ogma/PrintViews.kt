@@ -10,15 +10,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -105,10 +106,11 @@ fun Preview(
             lessDescription = stringResource(R.string.ogma_fewer),
             moreDescription = stringResource(R.string.ogma_more),
         )
-        val look = model.look
-        Toggle(R.string.ogma_sharpen, look.sharpen) { model.choose(look.copy(sharpen = it)) }
-        Toggle(R.string.ogma_deblur, look.deblur) { model.choose(look.copy(deblur = it)) }
-        Toggle(R.string.ogma_denoise, look.denoise) { model.choose(look.copy(denoise = it)) }
+        Column(Modifier.selectableGroup()) {
+            Choice(R.string.ogma_default, model.look == Look.DEFAULT) { model.choose(Look.DEFAULT) }
+            Choice(R.string.ogma_richer, model.look == Look.RICHER) { model.choose(Look.RICHER) }
+            Choice(R.string.ogma_sharpen, model.look == Look.SHARPEN) { model.choose(Look.SHARPEN) }
+        }
         Text(stringResource(R.string.ogma_compare_help))
         FocusRing {
             OutlinedButton(onCompare, Modifier.fillMaxWidth(), enabled = !model.busy) {
@@ -119,19 +121,19 @@ fun Preview(
 }
 
 @Composable
-private fun Toggle(
+private fun Choice(
     label: Int,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
+    selected: Boolean,
+    onClick: () -> Unit,
 ) {
     FocusRing {
         Row(
-            Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange),
+            Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(label))
-            Switch(checked, onCheckedChange = null)
+            RadioButton(selected, onClick = null)
         }
     }
 }

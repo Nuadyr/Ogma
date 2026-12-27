@@ -42,7 +42,7 @@ class PrintModel(
         private set
     var mono by mutableStateOf(false)
     var copies by mutableIntStateOf(1)
-    var look by mutableStateOf(Look())
+    var look by mutableStateOf(Look.DEFAULT)
         private set
 
     /** Centre of the close-up, as fractions of the sheet. Null shows the whole page. */
@@ -71,7 +71,7 @@ class PrintModel(
                     page = 0
                     preview = sheet
                     copies = 1
-                    look = Look()
+                    look = Look.DEFAULT
                     focus = null
                     status = null
                 }.onFailure {
@@ -97,7 +97,7 @@ class PrintModel(
     /** The filters only show at print size, so turning one on opens the close-up. */
     fun choose(chosen: Look) {
         look = chosen
-        if (!chosen.isPlain && focus == null) focus = 0.5f to 0.5f
+        if (chosen != Look.DEFAULT && focus == null) focus = 0.5f to 0.5f
         refresh()
     }
 
