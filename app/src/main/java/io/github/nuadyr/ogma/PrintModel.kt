@@ -97,10 +97,10 @@ class PrintModel(
         status = Status(R.string.ogma_sending)
         val grey = mono
         val count = copies
-        val cache = getApplication<Application>().cacheDir
+        val app = getApplication<Application>()
         viewModelScope.launch {
             val result =
-                withContext(Dispatchers.IO) { runCatching { Printer.print(current.file, cache, ip, grey, count) } }
+                withContext(Dispatchers.IO) { runCatching { Printer.print(app, current.file, ip, grey, count) } }
             status =
                 result.fold(
                     { Status(R.string.ogma_sent) },

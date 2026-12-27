@@ -3,7 +3,7 @@
     <string name="ogma_heading">Printer</string>
     <string name="ogma_ip_label">Printer IP address</string>
     <string name="ogma_ip_help">IP means Internet Protocol. Your router lists this number.</string>
-    <string name="ogma_ip_error">Enter four numbers, such as 192.168.10.50.</string>
+    <string name="ogma_ip_error">Enter four numbers, such as 192.168.10.166.</string>
     <string name="ogma_save">Save address</string>
     <string name="ogma_saved">Address saved</string>
     <string name="ogma_open_settings">Open print settings</string>

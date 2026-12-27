@@ -1,4 +1,5 @@
 package io.github.nuadyr.ogma
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
@@ -8,7 +9,7 @@ import java.io.File
 
 /** Renders a PDF for the printer and sends it. Used by the app screen and the print service. */
 object Printer {
-    const val DEFAULT_IP = "192.168.10.50"
+    const val DEFAULT_IP = "192.168.10.166"
 
     /** Printable area of an A4 sheet at 360 dpi. */
     const val SHEET_WIDTH = 2892
@@ -37,16 +38,16 @@ object Printer {
     /** Blocks until the job is sent. The native library keeps global state, so one job runs at a time. */
     @Synchronized
     fun print(
+        context: Context,
         pdf: File,
-        workDir: File,
         ip: String,
         mono: Boolean,
         copies: Int,
     ) {
-        val prn = File.createTempFile("job", ".prn", workDir)
+        val prn = File.createTempFile("job", ".prn", context.cacheDir)
         try {
-            render(pdf, prn, mono)
-            repeat(copies) { Net.send(ip, prn) }
+            render(pdf, prn, mono, copies)
+            Net.send(ip, prn, context.getSharedPreferences("cfg", Context.MODE_PRIVATE))
         } finally {
             prn.delete()
         }
@@ -60,6 +61,7 @@ object Printer {
         pdf: File,
         prn: File,
         mono: Boolean,
+        copies: Int,
     ) {
         val (err, w, h) = Escpr.start(prn.path, mono)
         check(err)
@@ -67,9 +69,10 @@ object Printer {
         val pixels = IntArray(w)
         val row = ByteArray((w * 3 + 3) / 4 * 4)
         open(pdf).use { doc ->
-            for (n in 0 until doc.pageCount) {
-                drawSheet(doc, n, bmp)
-                check(Escpr.page(n + 1))
+            // All copies go in one job, so the printer cannot turn a later copy away as busy.
+            for (sheet in 0 until doc.pageCount * copies) {
+                drawSheet(doc, sheet % doc.pageCount, bmp)
+                check(Escpr.page(sheet + 1))
                 for (y in 0 until h) {
                     bmp.getPixels(pixels, 0, w, 0, y, w, 1)
                     for (x in 0 until w) {

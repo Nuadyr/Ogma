@@ -82,7 +82,10 @@ class MainActivity : ComponentActivity() {
         }
 
         fun save() {
-            if (store()) scope.launch { snack.showSnackbar(saved) }
+            if (!store()) return
+            // Saving also forgets the printer's certificate, so that a changed one can be trusted again.
+            prefs.edit().remove(Net.pinKey(ip.trim())).apply()
+            scope.launch { snack.showSnackbar(saved) }
         }
         Scaffold(
             topBar = {

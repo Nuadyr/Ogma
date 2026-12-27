@@ -67,13 +67,15 @@ class OgmaPrintService : PrintService() {
             val result =
                 runCatching {
                     ParcelFileDescriptor.AutoCloseInputStream(fd).use { i -> pdf.outputStream().use { i.copyTo(it) } }
-                    Printer.print(pdf, cacheDir, ip, mono, copies)
+                    Printer.print(this, pdf, ip, mono, copies)
                 }
             pdf.delete()
             mainExecutor.execute {
                 if (!printJob.isCancelled) {
-                    result
-                        .fold({ printJob.complete() }, { printJob.fail(getString(R.string.ogma_print_failed)) })
+                    result.fold(
+                        { printJob.complete() },
+                        { printJob.fail("${getString(R.string.ogma_print_failed)} (${it.message})") },
+                    )
                 }
             }
         }
