@@ -18,6 +18,7 @@ object Enhance {
     private const val SHARPEN_THRESHOLD = 2
     private const val SATURATION = 1.15f
     private const val CONTRAST = 1.08f
+    private const val PAPER_WHITE = 224
 
     fun apply(
         pixels: IntArray,
@@ -45,7 +46,10 @@ object Enhance {
         d: Int,
     ) = rgb((c shr 16 and 255) + d, (c shr 8 and 255) + d, (c and 255) + d)
 
-    /** Unsharp mask on brightness only. Very small differences are left alone, to avoid adding grain. */
+    /**
+     * Unsharp mask on brightness only. Very small differences are left alone, to avoid adding grain.
+     * Nearly white pixels become pure white, so that faint specks beside lines do not print as dots.
+     */
     private fun sharpen(
         pixels: IntArray,
         width: Int,
@@ -57,6 +61,11 @@ object Enhance {
             val row = y * width
             val down = minOf(height - 1, y + 1) * width
             for (x in 0 until width) {
+                val c = pixels[row + x]
+                if (minOf(c shr 16 and 255, c shr 8 and 255, c and 255) >= PAPER_WHITE) {
+                    pixels[row + x] = rgb(255, 255, 255)
+                    continue
+                }
                 val l = maxOf(0, x - 1)
                 val r = minOf(width - 1, x + 1)
                 val soft =
