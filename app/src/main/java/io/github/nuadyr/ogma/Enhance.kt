@@ -9,32 +9,67 @@ enum class Look {
     SHARPEN,
 }
 
-/** Filters on ARGB pixels. */
+/**
+ * Filters on opaque ARGB pixels, stored row by row with no padding between rows.
+ *
+ * Rules that callers and future changes depend on:
+ * - Pixels change in place. Only the first width x height entries are used, so a larger buffer is allowed.
+ * - The same input always gives the same output. Changing a constant, a rounding step or the order of the
+ *   arithmetic changes what prints.
+ * - A pixel that a filter rewrites becomes fully opaque.
+ */
 object Enhance {
-    /** How many rows around a strip the filters can read: sharpen reads 1. */
+    /** Rows of context a strip needs above and below, so that it matches filtering the whole page. */
     const val MARGIN = 1
 
+    /** Strength of the unsharp mask. */
     private const val SHARPEN_AMOUNT = 1.2f
+
+    /** Brightness differences up to this are treated as grain and left alone. */
     private const val SHARPEN_THRESHOLD = 2
+
+    /** Each channel's distance from the pixel's brightness is multiplied by this. */
     private const val SATURATION = 1.15f
+
+    /** Distance from mid grey is multiplied by this, after saturation. */
     private const val CONTRAST = 1.08f
+    private const val MID_GREY = 128
+
+    /** [Look.SHARPEN] makes a pixel pure white when red, green and blue are all at least this. */
     private const val PAPER_WHITE = 224
 
+    /**
+     * Applies [look] to the [width] x [height] image at the start of [pixels].
+     *
+     * @throws IllegalArgumentException if a side is not positive, or [pixels] is too small for the image.
+     */
     fun apply(
         pixels: IntArray,
         width: Int,
         height: Int,
         look: Look,
     ) {
+        require(width > 0 && height > 0) { "Invalid image size: $width x $height" }
+        // Multiply as Long: an Int product can wrap round to a small number and pass the check.
+        val area = width.toLong() * height
+        require(area <= pixels.size) { "$width x $height needs $area pixels, but got ${pixels.size}" }
         when (look) {
             Look.DEFAULT -> Unit
-            Look.RICHER -> richer(pixels, width * height)
+            Look.RICHER -> richer(pixels, area.toInt())
             Look.SHARPEN -> sharpen(pixels, width, height)
         }
     }
 
-    private fun luma(c: Int) = ((c shr 16 and 255) * 77 + (c shr 8 and 255) * 150 + (c and 255) * 29) shr 8
+    private fun red(c: Int) = c shr 16 and 255
 
+    private fun green(c: Int) = c shr 8 and 255
+
+    private fun blue(c: Int) = c and 255
+
+    /** Brightness from 0 to 255. The weights add up to 256. */
+    private fun luma(c: Int) = (red(c) * 77 + green(c) * 150 + blue(c) * 29) shr 8
+
+    /** An opaque pixel, with each channel limited to 0 to 255. */
     private fun rgb(
         r: Int,
         g: Int,
@@ -44,10 +79,12 @@ object Enhance {
     private fun shift(
         c: Int,
         d: Int,
-    ) = rgb((c shr 16 and 255) + d, (c shr 8 and 255) + d, (c and 255) + d)
+    ) = rgb(red(c) + d, green(c) + d, blue(c) + d)
+
+    private fun isPaperWhite(c: Int) = minOf(red(c), green(c), blue(c)) >= PAPER_WHITE
 
     /**
-     * Unsharp mask on brightness only. Very small differences are left alone, to avoid adding grain.
+     * Unsharp mask on brightness only, with a 3 x 3 blur that repeats the edge pixels.
      * Nearly white pixels become pure white, so that faint specks beside lines do not print as dots.
      */
     private fun sharpen(
@@ -55,6 +92,7 @@ object Enhance {
         width: Int,
         height: Int,
     ) {
+        // Brightness is copied before any pixel changes, so no result feeds into its neighbours.
         val light = IntArray(width * height) { luma(pixels[it]) }
         for (y in 0 until height) {
             val up = maxOf(0, y - 1) * width
@@ -62,7 +100,7 @@ object Enhance {
             val down = minOf(height - 1, y + 1) * width
             for (x in 0 until width) {
                 val c = pixels[row + x]
-                if (minOf(c shr 16 and 255, c shr 8 and 255, c and 255) >= PAPER_WHITE) {
+                if (isPaperWhite(c)) {
                     pixels[row + x] = rgb(255, 255, 255)
                     continue
                 }
@@ -76,12 +114,13 @@ object Enhance {
                     ) / 16
                 val d = light[row + x] - soft
                 if (abs(d) > SHARPEN_THRESHOLD) {
-                    pixels[row + x] = shift(pixels[row + x], (d * SHARPEN_AMOUNT).roundToInt())
+                    pixels[row + x] = shift(c, (d * SHARPEN_AMOUNT).roundToInt())
                 }
             }
         }
     }
 
+    /** Stronger saturation, then contrast. Rounding happens once, at the end. */
     private fun richer(
         pixels: IntArray,
         size: Int,
@@ -90,8 +129,8 @@ object Enhance {
             val c = pixels[i]
             val y = luma(c)
 
-            fun boost(v: Int) = ((y + (v - y) * SATURATION - 128) * CONTRAST + 128).roundToInt()
-            pixels[i] = rgb(boost(c shr 16 and 255), boost(c shr 8 and 255), boost(c and 255))
+            fun boost(v: Int) = ((y + (v - y) * SATURATION - MID_GREY) * CONTRAST + MID_GREY).roundToInt()
+            pixels[i] = rgb(boost(red(c)), boost(green(c)), boost(blue(c)))
         }
     }
 }
